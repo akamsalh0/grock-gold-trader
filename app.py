@@ -1,38 +1,31 @@
 import streamlit as st
+import requests
+from datetime import datetime
 
-st.set_page_config(
-    page_title="Grok Gold Trader",
-    page_icon="🥇",
-    layout="wide"
-)
+st.set_page_config(page_title="Gold Trader", page_icon="🥇")
 
-st.title("🥇 Grok Gold AI Trader")
-st.subheader("XAUUSD Trading Dashboard")
+st.title("🥇 XAUUSD Gold Trader")
 
-st.metric("Trading Mode", "DEMO")
+st.caption("Real Gold Spot Price")
 
-st.info("AI Gold Analysis Dashboard")
+@st.cache_data(ttl=30)
+def get_gold_price():
+    url = "https://api.gold-api.com/price/XAU"
+    response = requests.get(url, timeout=10)
+    response.raise_for_status()
+    return response.json()
 
-col1, col2, col3 = st.columns(3)
+try:
+    data = get_gold_price()
+    price = data["price"]
 
-with col1:
-    st.success("BUY")
+    st.metric("Gold Price (USD)", f"${price:,.2f}")
 
-with col2:
-    st.error("SELL")
+    st.success("Price loaded successfully")
 
-with col3:
-    st.warning("HOLD")
+except Exception as e:
+    st.error("Could not load Gold price")
+    st.write(str(e))
 
-st.header("Risk Management")
-
-balance = st.number_input(
-    "Demo Balance ($)", value=1000
-)
-
-risk = st.slider("Risk Percentage", 1, 5, 1)
-
-st.write("Demo Balance:", balance)
-st.write("Risk:", str(risk) + "%")
-
-st.warning("Paper Trading Only. No real trades.")
+st.warning("Spot price may differ from your JustMarkets XAUUSD quote.")
+st.info("Demo only — no real trades.")
