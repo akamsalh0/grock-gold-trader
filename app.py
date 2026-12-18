@@ -3,69 +3,142 @@ import requests
 import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="Grock Gold Trader",
+    page_title="GROCK AI TRADER",
     page_icon="🥇",
     layout="wide"
 )
 
-st.title("🥇 XAUUSD Gold Trader")
+st.markdown("""
+<style>
+.stApp {
+    background: #080d18;
+    color: white;
+}
+.block-container {
+    padding-top: 2rem;
+}
+h1, h2, h3 {
+    color: #f0b90b !important;
+}
+[data-testid="stMetric"] {
+    background: #141d2e;
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid #27364d;
+}
+.stSelectbox, .stNumberInput {
+    background: #141d2e;
+}
+</style>
+""", unsafe_allow_html=True)
+
+st.title("🥇 GROCK AI TRADER")
+st.caption("XAUUSD • GOLD TRADING TERMINAL")
 
 @st.cache_data(ttl=30)
 def get_gold_price():
-    url = "https://api.gold-api.com/price/XAU"
-    r = requests.get(url, timeout=10)
-    r.raise_for_status()
-    return r.json()
+    response = requests.get(
+        "https://api.gold-api.com/price/XAU",
+        timeout=10
+    )
+    response.raise_for_status()
+    return response.json()["price"]
 
 try:
-    data = get_gold_price()
-    st.metric("Gold Spot Price", f"${data['price']:,.2f}")
+    price = get_gold_price()
+    st.metric("GOLD SPOT PRICE", f"${price:,.2f}")
 except Exception:
-    st.error("Gold price is temporarily unavailable.")
+    st.warning("Gold price temporarily unavailable.")
 
-st.subheader("📊 Live Gold Chart")
+st.divider()
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    st.metric("TRADING MODE", "DEMO")
+
+with col2:
+    st.metric("MARKET", "XAUUSD")
+
+with col3:
+    st.metric("STATUS", "ONLINE")
+
+st.divider()
+
+st.subheader("📊 GOLD LIVE CHART")
 
 timeframe = st.selectbox(
-    "Select Timeframe",
-    ["1 minute", "5 minutes", "15 minutes", "30 minutes", "1 hour", "4 hours", "1 day"],
+    "TIMEFRAME",
+    ["1", "5", "15", "30", "60", "240", "D"],
     index=1
 )
 
-intervals = {
-    "1 minute": "1",
-    "5 minutes": "5",
-    "15 minutes": "15",
-    "30 minutes": "30",
-    "1 hour": "60",
-    "4 hours": "240",
-    "1 day": "D"
-}
-
-interval = intervals[timeframe]
-
 chart = f"""
-<div class="tradingview-widget-container" style="height:600px;width:100%">
-  <div id="tradingview_chart" style="height:600px;width:100%"></div>
-  <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
-  <script type="text/javascript">
-  new TradingView.widget({{
-    "autosize": true,
-    "symbol": "OANDA:XAUUSD",
-    "interval": "{interval}",
-    "timezone": "Asia/Baghdad",
-    "theme": "dark",
-    "style": "1",
-    "locale": "en",
-    "enable_publishing": false,
-    "allow_symbol_change": true,
-    "container_id": "tradingview_chart"
-  }});
-  </script>
+<div class="tradingview-widget-container"
+style="height:600px;width:100%">
+<div id="tv_chart" style="height:600px;width:100%"></div>
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script>
+new TradingView.widget({{
+"autosize": true,
+"symbol": "OANDA:XAUUSD",
+"interval": "{timeframe}",
+"timezone": "Asia/Baghdad",
+"theme": "dark",
+"style": "1",
+"locale": "en",
+"enable_publishing": false,
+"allow_symbol_change": true,
+"container_id": "tv_chart"
+}});
+</script>
 </div>
 """
 
 components.html(chart, height=620)
 
-st.info("Chart provided by TradingView. Price may differ from JustMarkets.")
+st.divider()
 
-st.warning("DEMO ONLY — No real trades.")
+st.subheader("🤖 AI TRADING SIGNAL")
+
+c1, c2, c3 = st.columns(3)
+
+with c1:
+    st.success("BUY")
+
+with c2:
+    st.error("SELL")
+
+with c3:
+    st.warning("HOLD")
+
+st.caption(
+    "Signal buttons are placeholders. "
+    "Live AI analysis is not connected yet."
+)
+
+st.divider()
+
+st.subheader("🛡️ RISK MANAGEMENT")
+
+balance = st.number_input(
+    "Demo Balance ($)",
+    min_value=10,
+    value=1000
+)
+
+risk = st.slider(
+    "Risk per Trade (%)",
+    1, 5, 1
+)
+
+st.metric(
+    "Maximum Risk",
+    f"${balance * risk / 100:.2f}"
+)
+
+st.warning(
+    "DEMO ONLY — Automated trading is not enabled."
+)
+
+st.caption("GROCK AI TRADER • Built for XAUUSD")
