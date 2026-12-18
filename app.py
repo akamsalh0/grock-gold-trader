@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit_autorefresh
 import yfinance as yf
 import pandas as pd
 import plotly.graph_objects as go
@@ -10,10 +11,13 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("🥇 GROCK AI TRADER")
-st.caption("XAUUSD ANALYSIS • M5")
+st_autorefresh = streamlit_autorefresh.st_autorefresh
+st_autorefresh(interval=60000, key="market_refresh")
 
-@st.cache_data(ttl=300)
+st.title("🥇 GROCK AI TRADER")
+st.caption("GOLD MARKET ANALYSIS • M5")
+
+@st.cache_data(ttl=60)
 def get_data():
     df = yf.download(
         "GC=F",
@@ -27,25 +31,20 @@ def get_data():
 
     return df.dropna()
 
-if st.button("🔄 Refresh Market"):
-    st.cache_data.clear()
-
 try:
     df = get_data()
 
     if df.empty or len(df) < 50:
-        st.error("Not enough market data.")
+        st.error("Market data unavailable. Try again later.")
         st.stop()
 
     close = df["Close"]
     high = df["High"]
     low = df["Low"]
 
-    # EMA
     df["EMA20"] = close.ewm(span=20).mean()
     df["EMA50"] = close.ewm(span=50).mean()
 
-    # RSI
     delta = close.diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
@@ -56,14 +55,12 @@ try:
     rs = avg_gain / avg_loss.replace(0, np.nan)
     df["RSI"] = 100 - (100 / (1 + rs))
 
-    # MACD
     ema12 = close.ewm(span=12).mean()
     ema26 = close.ewm(span=26).mean()
 
     df["MACD"] = ema12 - ema26
     df["Signal"] = df["MACD"].ewm(span=9).mean()
 
-    # ATR
     previous = close.shift(1)
 
     tr = pd.concat([
@@ -81,68 +78,55 @@ try:
     ema20 = float(last["EMA20"])
     ema50 = float(last["EMA50"])
     macd = float(last["MACD"])
-    signal_line = float(last["Signal"])
+    signal = float(last["Signal"])
     atr = float(last["ATR"])
 
-    buy_points = 0
-    sell_points = 0
+    buy = 0
+    sell = 0
 
     if price > ema20 > ema50:
-        buy_points += 1
+        buy += 1
+    elif price < ema20 < ema50:
+        sell += 1
 
-    if price < ema20 < ema50:
-        sell_points += 1
-
-    if macd > signal_line:
-        buy_points += 1
-    elif macd < signal_line:
-        sell_points += 1
+    if macd > signal:
+        buy += 1
+    elif macd < signal:
+        sell += 1
 
     if 50 < rsi < 70:
-        buy_points += 1
+        buy += 1
     elif 30 < rsi < 50:
-        sell_points += 1
+        sell += 1
 
     st.divider()
 
     a, b, c = st.columns(3)
-
-    a.metric("GOLD FUTURES PRICE", f"${price:,.2f}")
+    a.metric("GOLD FUTURES", f"${price:,.2f}")
     b.metric("RSI", f"{rsi:.2f}")
     c.metric("EMA 20", f"{ema20:.2f}")
 
     st.subheader("🤖 GROCK M5 SIGNAL")
 
-    entry = price
+    if buy >= 3:
+        st.success("🟢 BUY")
+        st.write("Entry:", round(price, 2))
+        st.write("Stop Loss:", round(price - 1.5 * atr, 2))
+        st.write("Take Profit:", round(price + 3 * atr, 2))
 
-    if buy_points >= 3:
-        st.success("🟢 BUY SIGNAL")
-
-        sl = entry - (1.5 * atr)
-        tp = entry + (3 * atr)
-
-        st.write("Entry:", round(entry, 2))
-        st.write("Stop Loss:", round(sl, 2))
-        st.write("Take Profit:", round(tp, 2))
-
-    elif sell_points >= 3:
-        st.error("🔴 SELL SIGNAL")
-
-        sl = entry + (1.5 * atr)
-        tp = entry - (3 * atr)
-
-        st.write("Entry:", round(entry, 2))
-        st.write("Stop Loss:", round(sl, 2))
-        st.write("Take Profit:", round(tp, 2))
+    elif sell >= 3:
+        st.error("🔴 SELL")
+        st.write("Entry:", round(price, 2))
+        st.write("Stop Loss:", round(price + 1.5 * atr, 2))
+        st.write("Take Profit:", round(price - 3 * atr, 2))
 
     else:
         st.warning("🟡 WAIT — No clear signal")
 
-    st.write("BUY score:", buy_points, "/ 3")
-    st.write("SELL score:", sell_points, "/ 3")
+    st.write("BUY score:", buy, "/ 3")
+    st.write("SELL score:", sell, "/ 3")
 
     st.divider()
-
     st.subheader("📊 GOLD M5 CHART")
 
     fig = go.Figure()
@@ -157,15 +141,11 @@ try:
     ))
 
     fig.add_trace(go.Scatter(
-        x=df.index,
-        y=df["EMA20"],
-        name="EMA 20"
+        x=df.index, y=df["EMA20"], name="EMA 20"
     ))
 
     fig.add_trace(go.Scatter(
-        x=df.index,
-        y=df["EMA50"],
-        name="EMA 50"
+        x=df.index, y=df["EMA50"], name="EMA 50"
     ))
 
     fig.update_layout(
@@ -177,13 +157,13 @@ try:
     st.plotly_chart(fig, use_container_width=True)
 
     st.info(
-        "Data source: Yahoo Finance Gold Futures (GC=F). "
-        "This is not the exact JustMarkets XAUUSD feed."
+        "Source: Yahoo Finance GC=F Gold Futures. "
+        "This is not the exact JustMarkets XAUUSD price."
     )
 
     st.warning(
-        "DEMO ONLY. Signals are technical rules, not guaranteed predictions. "
-        "No real trades are executed."
+        "DEMO ONLY. Signals are not guaranteed. "
+        "This app does not execute trades."
     )
 
 except Exception as e:
