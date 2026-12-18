@@ -1,6 +1,8 @@
 import streamlit as st
-import requests
-import streamlit.components.v1 as components
+import yfinance as yf
+import pandas as pd
+import plotly.graph_objects as go
+import numpy as np
 
 st.set_page_config(
     page_title="GROCK AI TRADER",
@@ -8,137 +10,182 @@ st.set_page_config(
     layout="wide"
 )
 
-st.markdown("""
-<style>
-.stApp {
-    background: #080d18;
-    color: white;
-}
-.block-container {
-    padding-top: 2rem;
-}
-h1, h2, h3 {
-    color: #f0b90b !important;
-}
-[data-testid="stMetric"] {
-    background: #141d2e;
-    padding: 20px;
-    border-radius: 12px;
-    border: 1px solid #27364d;
-}
-.stSelectbox, .stNumberInput {
-    background: #141d2e;
-}
-</style>
-""", unsafe_allow_html=True)
-
 st.title("🥇 GROCK AI TRADER")
-st.caption("XAUUSD • GOLD TRADING TERMINAL")
+st.caption("XAUUSD ANALYSIS • M5")
 
-@st.cache_data(ttl=30)
-def get_gold_price():
-    response = requests.get(
-        "https://api.gold-api.com/price/XAU",
-        timeout=10
+@st.cache_data(ttl=300)
+def get_data():
+    df = yf.download(
+        "GC=F",
+        period="5d",
+        interval="5m",
+        progress=False
     )
-    response.raise_for_status()
-    return response.json()["price"]
+
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+
+    return df.dropna()
+
+if st.button("🔄 Refresh Market"):
+    st.cache_data.clear()
 
 try:
-    price = get_gold_price()
-    st.metric("GOLD SPOT PRICE", f"${price:,.2f}")
-except Exception:
-    st.warning("Gold price temporarily unavailable.")
+    df = get_data()
 
-st.divider()
+    if df.empty or len(df) < 50:
+        st.error("Not enough market data.")
+        st.stop()
 
-col1, col2, col3 = st.columns(3)
+    close = df["Close"]
+    high = df["High"]
+    low = df["Low"]
 
-with col1:
-    st.metric("TRADING MODE", "DEMO")
+    # EMA
+    df["EMA20"] = close.ewm(span=20).mean()
+    df["EMA50"] = close.ewm(span=50).mean()
 
-with col2:
-    st.metric("MARKET", "XAUUSD")
+    # RSI
+    delta = close.diff()
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
 
-with col3:
-    st.metric("STATUS", "ONLINE")
+    avg_gain = gain.ewm(alpha=1/14).mean()
+    avg_loss = loss.ewm(alpha=1/14).mean()
 
-st.divider()
+    rs = avg_gain / avg_loss.replace(0, np.nan)
+    df["RSI"] = 100 - (100 / (1 + rs))
 
-st.subheader("📊 GOLD LIVE CHART")
+    # MACD
+    ema12 = close.ewm(span=12).mean()
+    ema26 = close.ewm(span=26).mean()
 
-timeframe = st.selectbox(
-    "TIMEFRAME",
-    ["1", "5", "15", "30", "60", "240", "D"],
-    index=1
-)
+    df["MACD"] = ema12 - ema26
+    df["Signal"] = df["MACD"].ewm(span=9).mean()
 
-chart = f"""
-<div class="tradingview-widget-container"
-style="height:600px;width:100%">
-<div id="tv_chart" style="height:600px;width:100%"></div>
-<script src="https://s3.tradingview.com/tv.js"></script>
-<script>
-new TradingView.widget({{
-"autosize": true,
-"symbol": "OANDA:XAUUSD",
-"interval": "{timeframe}",
-"timezone": "Asia/Baghdad",
-"theme": "dark",
-"style": "1",
-"locale": "en",
-"enable_publishing": false,
-"allow_symbol_change": true,
-"container_id": "tv_chart"
-}});
-</script>
-</div>
-"""
+    # ATR
+    previous = close.shift(1)
 
-components.html(chart, height=620)
+    tr = pd.concat([
+        high - low,
+        (high - previous).abs(),
+        (low - previous).abs()
+    ], axis=1).max(axis=1)
 
-st.divider()
+    df["ATR"] = tr.rolling(14).mean()
 
-st.subheader("🤖 AI TRADING SIGNAL")
+    last = df.iloc[-1]
 
-c1, c2, c3 = st.columns(3)
+    price = float(last["Close"])
+    rsi = float(last["RSI"])
+    ema20 = float(last["EMA20"])
+    ema50 = float(last["EMA50"])
+    macd = float(last["MACD"])
+    signal_line = float(last["Signal"])
+    atr = float(last["ATR"])
 
-with c1:
-    st.success("BUY")
+    buy_points = 0
+    sell_points = 0
 
-with c2:
-    st.error("SELL")
+    if price > ema20 > ema50:
+        buy_points += 1
 
-with c3:
-    st.warning("HOLD")
+    if price < ema20 < ema50:
+        sell_points += 1
 
-st.caption(
-    "Signal buttons are placeholders. "
-    "Live AI analysis is not connected yet."
-)
+    if macd > signal_line:
+        buy_points += 1
+    elif macd < signal_line:
+        sell_points += 1
 
-st.divider()
+    if 50 < rsi < 70:
+        buy_points += 1
+    elif 30 < rsi < 50:
+        sell_points += 1
 
-st.subheader("🛡️ RISK MANAGEMENT")
+    st.divider()
 
-balance = st.number_input(
-    "Demo Balance ($)",
-    min_value=10,
-    value=1000
-)
+    a, b, c = st.columns(3)
 
-risk = st.slider(
-    "Risk per Trade (%)",
-    1, 5, 1
-)
+    a.metric("GOLD FUTURES PRICE", f"${price:,.2f}")
+    b.metric("RSI", f"{rsi:.2f}")
+    c.metric("EMA 20", f"{ema20:.2f}")
 
-st.metric(
-    "Maximum Risk",
-    f"${balance * risk / 100:.2f}"
-)
+    st.subheader("🤖 GROCK M5 SIGNAL")
 
-st.warning(
-    "DEMO ONLY — Automated trading is not enabled."
-)
+    entry = price
 
-st.caption("GROCK AI TRADER • Built for XAUUSD")
+    if buy_points >= 3:
+        st.success("🟢 BUY SIGNAL")
+
+        sl = entry - (1.5 * atr)
+        tp = entry + (3 * atr)
+
+        st.write("Entry:", round(entry, 2))
+        st.write("Stop Loss:", round(sl, 2))
+        st.write("Take Profit:", round(tp, 2))
+
+    elif sell_points >= 3:
+        st.error("🔴 SELL SIGNAL")
+
+        sl = entry + (1.5 * atr)
+        tp = entry - (3 * atr)
+
+        st.write("Entry:", round(entry, 2))
+        st.write("Stop Loss:", round(sl, 2))
+        st.write("Take Profit:", round(tp, 2))
+
+    else:
+        st.warning("🟡 WAIT — No clear signal")
+
+    st.write("BUY score:", buy_points, "/ 3")
+    st.write("SELL score:", sell_points, "/ 3")
+
+    st.divider()
+
+    st.subheader("📊 GOLD M5 CHART")
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Candlestick(
+        x=df.index,
+        open=df["Open"],
+        high=df["High"],
+        low=df["Low"],
+        close=df["Close"],
+        name="Gold"
+    ))
+
+    fig.add_trace(go.Scatter(
+        x=df.index,
+        y=df["EMA20"],
+        name="EMA 20"
+    ))
+
+    fig.add_trace(go.Scatter(
+        x=df.index,
+        y=df["EMA50"],
+        name="EMA 50"
+    ))
+
+    fig.update_layout(
+        template="plotly_dark",
+        height=550,
+        xaxis_rangeslider_visible=False
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.info(
+        "Data source: Yahoo Finance Gold Futures (GC=F). "
+        "This is not the exact JustMarkets XAUUSD feed."
+    )
+
+    st.warning(
+        "DEMO ONLY. Signals are technical rules, not guaranteed predictions. "
+        "No real trades are executed."
+    )
+
+except Exception as e:
+    st.error("Market data error")
+    st.write(str(e))
